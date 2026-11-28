@@ -1,1 +1,35 @@
 
+name: Build Legado APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Unzip source
+        run: |
+          unzip -o legado-src.zip
+          cd $(find . -name "gradlew" -printf "%h\n" | head -n1)
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Build debug apk
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleAppDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: legado-debug
+          path: app/build/outputs/apk/app/debug/*.apk
