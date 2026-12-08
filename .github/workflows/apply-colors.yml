@@ -1,0 +1,106 @@
+# 把主题配色对齐到你手机里那个 APK（日间/夜间各 4 个颜色）
+# 主色 #0A84FF 蓝 → #888888 灰；outline 也一起换成 #888888
+# 补丁已内置，直接跑；需要 Read and write 权限；跑完 push 会自动触发 Build APK
+name: 主题配色对齐
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  colors:
+    name: 改配色并提交
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 还原补丁
+        run: |
+          set -euo pipefail
+          cat > /tmp/theme.b64 <<'B64_EOF'
+          ZGlmZiAtLWdpdCBhL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9leGFtcGxlL2MwMDFhcGsvY29tcG9z
+          ZS91aS90aGVtZS9UaGVtZS5rdCBiL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9leGFtcGxlL2MwMDFh
+          cGsvY29tcG9zZS91aS90aGVtZS9UaGVtZS5rdAppbmRleCBhNTdmOWE2Li5hZWU1OTUxIDEwMDY0
+          NAotLS0gYS9hcHAvc3JjL21haW4vamF2YS9jb20vZXhhbXBsZS9jMDAxYXBrL2NvbXBvc2UvdWkv
+          dGhlbWUvVGhlbWUua3QKKysrIGIvYXBwL3NyYy9tYWluL2phdmEvY29tL2V4YW1wbGUvYzAwMWFw
+          ay9jb21wb3NlL3VpL3RoZW1lL1RoZW1lLmt0CkBAIC0zNSwxMSArMzUsMTEgQEAgaW1wb3J0IGph
+          dmEuaW8uRmlsZQogICogVGhlIHBhbGV0dGUgZm9sbG93cyBBcHBsZSdzIHN5c3RlbSBncm91cGVk
+          IGJhY2tncm91bmQsIGxhYmVsLCBzZXBhcmF0b3IgYW5kCiAgKiBzeXN0ZW0tYmx1ZSBhY2NlbnQg
+          Y29sb3JzIHNvIHRoZSBleGlzdGluZyBDb21wb3NlIHNjcmVlbnMgY2FuIHNoYXJlIG9uZQogICog
+          Y29uc2lzdGVudCBpT1MtbGlrZSBsb29rLgogICovCiBwcml2YXRlIHZhbCBJb3NMaWdodENvbG9y
+          U2NoZW1lID0gbGlnaHRDb2xvclNjaGVtZSgKLSAgICBwcmltYXJ5ID0gQ29sb3IoMHhGRjBBODRG
+          RiksCisgICAgcHJpbWFyeSA9IENvbG9yKDB4RkY4ODg4ODgpLAogICAgIG9uUHJpbWFyeSA9IENv
+          bG9yLldoaXRlLAogICAgIHByaW1hcnlDb250YWluZXIgPSBDb2xvcigweEZGRDZFOUZGKSwKICAg
+          ICBvblByaW1hcnlDb250YWluZXIgPSBDb2xvcigweEZGMDAzQTY2KSwKICAgICBzZWNvbmRhcnkg
+          PSBDb2xvcigweEZGNUU1Q0U2KSwKICAgICBvblNlY29uZGFyeSA9IENvbG9yLldoaXRlLApAQCAt
+          NTMsMTkgKzUzLDE5IEBAIHByaXZhdGUgdmFsIElvc0xpZ2h0Q29sb3JTY2hlbWUgPSBsaWdodENv
+          bG9yU2NoZW1lKAogICAgIG9uQmFja2dyb3VuZCA9IENvbG9yKDB4RkYwMDAwMDApLAogICAgIHN1
+          cmZhY2UgPSBDb2xvcigweEZGRkZGRkZGKSwKICAgICBvblN1cmZhY2UgPSBDb2xvcigweEZGMDAw
+          MDAwKSwKICAgICBzdXJmYWNlVmFyaWFudCA9IENvbG9yKDB4RkZFNUU1RUEpLAogICAgIG9uU3Vy
+          ZmFjZVZhcmlhbnQgPSBDb2xvcigweEZGM0MzQzQzKSwKLSAgICBzdXJmYWNlVGludCA9IENvbG9y
+          KDB4RkYwQTg0RkYpLAorICAgIHN1cmZhY2VUaW50ID0gQ29sb3IoMHhGRjg4ODg4OCksCiAgICAg
+          aW52ZXJzZVN1cmZhY2UgPSBDb2xvcigweEZGMUMxQzFFKSwKICAgICBpbnZlcnNlT25TdXJmYWNl
+          ID0gQ29sb3IoMHhGRkZGRkZGRiksCi0gICAgaW52ZXJzZVByaW1hcnkgPSBDb2xvcigweEZGMEE4
+          NEZGKSwKKyAgICBpbnZlcnNlUHJpbWFyeSA9IENvbG9yKDB4RkY4ODg4ODgpLAogICAgIGVycm9y
+          ID0gQ29sb3IoMHhGRkZGM0IzMCksCiAgICAgb25FcnJvciA9IENvbG9yLldoaXRlLAogICAgIGVy
+          cm9yQ29udGFpbmVyID0gQ29sb3IoMHhGRkZGREFENiksCiAgICAgb25FcnJvckNvbnRhaW5lciA9
+          IENvbG9yKDB4RkY0MTAwMDIpLAotICAgIG91dGxpbmUgPSBDb2xvcigweEZGQzZDNkM4KSwKKyAg
+          ICBvdXRsaW5lID0gQ29sb3IoMHhGRjg4ODg4OCksCiAgICAgb3V0bGluZVZhcmlhbnQgPSBDb2xv
+          cigweEZGRDFEMUQ2KSwKICAgICBzY3JpbSA9IENvbG9yKDB4NjYwMDAwMDApLAogICAgIHN1cmZh
+          Y2VCcmlnaHQgPSBDb2xvcigweEZGRkZGRkZGKSwKICAgICBzdXJmYWNlRGltID0gQ29sb3IoMHhG
+          RkU1RTVFQSksCiAgICAgc3VyZmFjZUNvbnRhaW5lciA9IENvbG9yKDB4RkZGRkZGRkYpLApAQCAt
+          NzQsMTEgKzc0LDExIEBAIHByaXZhdGUgdmFsIElvc0xpZ2h0Q29sb3JTY2hlbWUgPSBsaWdodENv
+          bG9yU2NoZW1lKAogICAgIHN1cmZhY2VDb250YWluZXJMb3cgPSBDb2xvcigweEZGRkZGRkZGKSwK
+          ICAgICBzdXJmYWNlQ29udGFpbmVyTG93ZXN0ID0gQ29sb3IoMHhGRkZGRkZGRiksCiApCiAKIHBy
+          aXZhdGUgdmFsIElvc0RhcmtDb2xvclNjaGVtZSA9IGRhcmtDb2xvclNjaGVtZSgKLSAgICBwcmlt
+          YXJ5ID0gQ29sb3IoMHhGRjBBODRGRiksCisgICAgcHJpbWFyeSA9IENvbG9yKDB4RkY4ODg4ODgp
+          LAogICAgIG9uUHJpbWFyeSA9IENvbG9yLldoaXRlLAogICAgIHByaW1hcnlDb250YWluZXIgPSBD
+          b2xvcigweEZGMDA0QTk5KSwKICAgICBvblByaW1hcnlDb250YWluZXIgPSBDb2xvcigweEZGRDZF
+          OUZGKSwKICAgICBzZWNvbmRhcnkgPSBDb2xvcigweEZGNUU1Q0U2KSwKICAgICBvblNlY29uZGFy
+          eSA9IENvbG9yLldoaXRlLApAQCAtOTIsMTkgKzkyLDE5IEBAIHByaXZhdGUgdmFsIElvc0RhcmtD
+          b2xvclNjaGVtZSA9IGRhcmtDb2xvclNjaGVtZSgKICAgICBvbkJhY2tncm91bmQgPSBDb2xvcigw
+          eEZGRkZGRkZGKSwKICAgICBzdXJmYWNlID0gQ29sb3IoMHhGRjFDMUMxRSksCiAgICAgb25TdXJm
+          YWNlID0gQ29sb3IoMHhGRkZGRkZGRiksCiAgICAgc3VyZmFjZVZhcmlhbnQgPSBDb2xvcigweEZG
+          MkMyQzJFKSwKICAgICBvblN1cmZhY2VWYXJpYW50ID0gQ29sb3IoMHhGRkVCRUJGNSksCi0gICAg
+          c3VyZmFjZVRpbnQgPSBDb2xvcigweEZGMEE4NEZGKSwKKyAgICBzdXJmYWNlVGludCA9IENvbG9y
+          KDB4RkY4ODg4ODgpLAogICAgIGludmVyc2VTdXJmYWNlID0gQ29sb3IoMHhGRkYyRjJGNyksCiAg
+          ICAgaW52ZXJzZU9uU3VyZmFjZSA9IENvbG9yKDB4RkYxQzFDMUUpLAotICAgIGludmVyc2VQcmlt
+          YXJ5ID0gQ29sb3IoMHhGRjBBODRGRiksCisgICAgaW52ZXJzZVByaW1hcnkgPSBDb2xvcigweEZG
+          ODg4ODg4KSwKICAgICBlcnJvciA9IENvbG9yKDB4RkZGRjQ1M0EpLAogICAgIG9uRXJyb3IgPSBD
+          b2xvci5XaGl0ZSwKICAgICBlcnJvckNvbnRhaW5lciA9IENvbG9yKDB4RkY5MzAwMEEpLAogICAg
+          IG9uRXJyb3JDb250YWluZXIgPSBDb2xvcigweEZGRkZEQUQ2KSwKLSAgICBvdXRsaW5lID0gQ29s
+          b3IoMHhGRjM4MzgzQSksCisgICAgb3V0bGluZSA9IENvbG9yKDB4RkY4ODg4ODgpLAogICAgIG91
+          dGxpbmVWYXJpYW50ID0gQ29sb3IoMHhGRjQ4NDg0QSksCiAgICAgc2NyaW0gPSBDb2xvcigweEND
+          MDAwMDAwKSwKICAgICBzdXJmYWNlQnJpZ2h0ID0gQ29sb3IoMHhGRjNBM0EzQyksCiAgICAgc3Vy
+          ZmFjZURpbSA9IENvbG9yKDB4RkYwMDAwMDApLAogICAgIHN1cmZhY2VDb250YWluZXIgPSBDb2xv
+          cigweEZGMUMxQzFFKSwK
+          B64_EOF
+          base64 --decode /tmp/theme.b64 > /tmp/theme.patch
+          echo "补丁大小：$(wc -c < /tmp/theme.patch) 字节"
+
+      - name: 校验并应用
+        run: |
+          git apply --check --verbose /tmp/theme.patch
+          git apply --verbose /tmp/theme.patch
+          grep -n "888888" app/src/main/java/com/example/c001apk/compose/ui/theme/Theme.kt
+
+      - name: 提交并推送
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有改动，可能已经改过了"
+            exit 0
+          fi
+          git commit -m "主题配色对齐 APK：主色与 outline 改为 #888888"
+          git push origin HEAD || {
+            echo "::error::推送失败：Settings → Actions → General → Workflow permissions 改成 Read and write permissions 后重跑"
+            exit 1
+          }
