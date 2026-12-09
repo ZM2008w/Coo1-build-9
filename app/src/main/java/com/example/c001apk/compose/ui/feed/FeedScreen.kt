@@ -187,7 +187,7 @@ fun FeedScreen(
     var showSpeakPill by remember { mutableStateOf(false) }
     var pillDragging by remember { mutableStateOf(false) }
     var pillPos by remember { mutableStateOf<Offset?>(null) }
-    var pillSize by remember { mutableStateOf<IntSize.Zero> }
+    var pillSize by remember { mutableStateOf(IntSize.Zero) }
     // 记住拖动后的位置：存成相对容器中心的百分比，换屏幕尺寸也不会跑偏
     val pillPrefs = remember(context) {
         context.getSharedPreferences("tts_pill_pos", Context.MODE_PRIVATE)
