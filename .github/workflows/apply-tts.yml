@@ -1,0 +1,179 @@
+# 给帖子右上角「⋯」菜单加「朗读」：调用系统 TTS 念当前帖子正文，再点变「停止朗读」
+# 只新增/修改 src 下的 Kotlin 文件，Actions 内置令牌可以推送
+# 跑完去 Actions → Build APK → Run workflow 手动出包
+name: 加朗读
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tts:
+    name: 加朗读菜单并提交
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 还原补丁
+        run: |
+          set -euo pipefail
+          cat > /tmp/tts.b64 <<'B64_EOF'
+          ZGlmZiAtLWdpdCBhL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9leGFtcGxlL2MwMDFhcGsvY29tcG9z
+          ZS91aS9mZWVkL0ZlZWRTY3JlZW4ua3QgYi9hcHAvc3JjL21haW4vamF2YS9jb20vZXhhbXBsZS9j
+          MDAxYXBrL2NvbXBvc2UvdWkvZmVlZC9GZWVkU2NyZWVuLmt0CmluZGV4IGUxNGJiMWUuLjYyMDVk
+          YWIgMTAwNjQ0Ci0tLSBhL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9leGFtcGxlL2MwMDFhcGsvY29t
+          cG9zZS91aS9mZWVkL0ZlZWRTY3JlZW4ua3QKKysrIGIvYXBwL3NyYy9tYWluL2phdmEvY29tL2V4
+          YW1wbGUvYzAwMWFway9jb21wb3NlL3VpL2ZlZWQvRmVlZFNjcmVlbi5rdApAQCAtNjksNiArNjks
+          NyBAQCBpbXBvcnQgYW5kcm9pZHguY29tcG9zZS5tYXRlcmlhbDMucHVsbHRvcmVmcmVzaC5QdWxs
+          VG9SZWZyZXNoRGVmYXVsdHMKIGltcG9ydCBhbmRyb2lkeC5jb21wb3NlLm1hdGVyaWFsMy5wdWxs
+          dG9yZWZyZXNoLnJlbWVtYmVyUHVsbFRvUmVmcmVzaFN0YXRlCiBpbXBvcnQgYW5kcm9pZHguY29t
+          cG9zZS5tYXRlcmlhbDMucmVtZW1iZXJNb2RhbEJvdHRvbVNoZWV0U3RhdGUKIGltcG9ydCBhbmRy
+          b2lkeC5jb21wb3NlLnJ1bnRpbWUuQ29tcG9zYWJsZQoraW1wb3J0IGFuZHJvaWR4LmNvbXBvc2Uu
+          cnVudGltZS5EaXNwb3NhYmxlRWZmZWN0CiBpbXBvcnQgYW5kcm9pZHguY29tcG9zZS5ydW50aW1l
+          LkxhdW5jaGVkRWZmZWN0CiBpbXBvcnQgYW5kcm9pZHguY29tcG9zZS5ydW50aW1lLmRlcml2ZWRT
+          dGF0ZU9mCiBpbXBvcnQgYW5kcm9pZHguY29tcG9zZS5ydW50aW1lLmdldFZhbHVlCkBAIC0xMTAs
+          NiArMTExLDcgQEAgaW1wb3J0IGNvbS5leGFtcGxlLmMwMDFhcGsuY29tcG9zZS51aS5mZWVkLnJl
+          cGx5LlJlcGx5QWN0aXZpdHkKIGltcG9ydCBjb20uZXhhbXBsZS5jMDAxYXBrLmNvbXBvc2UudXRp
+          bC5Db29raWVVdGlsLmlzTG9naW4KIGltcG9ydCBjb20uZXhhbXBsZS5jMDAxYXBrLmNvbXBvc2Uu
+          dXRpbC5SZXBvcnRUeXBlCiBpbXBvcnQgY29tLmV4YW1wbGUuYzAwMWFway5jb21wb3NlLnV0aWwu
+          U2hhcmVUeXBlCitpbXBvcnQgY29tLmV4YW1wbGUuYzAwMWFway5jb21wb3NlLnV0aWwuVHRzU3Bl
+          YWtlcgogaW1wb3J0IGNvbS5leGFtcGxlLmMwMDFhcGsuY29tcG9zZS51dGlsLlV0aWxzLnJpY2hU
+          b1N0cmluZwogaW1wb3J0IGNvbS5leGFtcGxlLmMwMDFhcGsuY29tcG9zZS51dGlsLmNvcHlUZXh0
+          CiBpbXBvcnQgY29tLmV4YW1wbGUuYzAwMWFway5jb21wb3NlLnV0aWwuZ2V0QWxsTGlua0FuZFRl
+          eHQKQEAgLTE2NCw2ICsxNjYsMTEgQEAgZnVuIEZlZWRTY3JlZW4oCiAgICAgdmFsIGxhenlMaXN0
+          U3RhdGUgPSByZW1lbWJlckxhenlMaXN0U3RhdGUoKQogICAgIHZhciBkcm9wZG93bk1lbnVFeHBh
+          bmRlZCBieSByZW1lbWJlciB7IG11dGFibGVTdGF0ZU9mKGZhbHNlKSB9CiAKKyAgICAvLyDnprvl
+          vIDov5nkuKrluJblrZDml7blgZzmjonmnJfor7vvvIzpgb/lhY3lo7Dpn7Pot5/nnYDot5HliLDl
+          iKvnmoTpobXpnaIKKyAgICBEaXNwb3NhYmxlRWZmZWN0KFVuaXQpIHsKKyAgICAgICAgb25EaXNw
+          b3NlIHsgVHRzU3BlYWtlci5zdG9wKCkgfQorICAgIH0KKwogICAgIHZhbCBzY29wZSA9IHJlbWVt
+          YmVyQ29yb3V0aW5lU2NvcGUoKQogICAgIHZhbCBib3R0b21TaGVldFN0YXRlID0gcmVtZW1iZXJN
+          b2RhbEJvdHRvbVNoZWV0U3RhdGUodHJ1ZSkKICAgICB2YXIgb3BlbkJvdHRvbVNoZWV0IGJ5IHJl
+          bWVtYmVyIHsgbXV0YWJsZVN0YXRlT2YoZmFsc2UpIH0KQEAgLTMyNCw2ICszMzEsMjUgQEAgZnVu
+          IEZlZWRTY3JlZW4oCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgc2hv
+          d0NvbGxlY3REaWFsb2cgPSB0cnVlCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
+          ICB9CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICkKKyAgICAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgRHJvcGRvd25NZW51SXRlbSgKKyAgICAgICAgICAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgIHRleHQgPSB7CisgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
+          ICAgICAgVGV4dChpZiAoVHRzU3BlYWtlci5pc1NwZWFraW5nKSAi5YGc5q2i5pyX6K+7IiBlbHNl
+          ICLmnJfor7siKQorICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgfSwKKyAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIG9uQ2xpY2sgPSB7CisgICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgZHJvcGRvd25NZW51RXhwYW5kZWQgPSBmYWxzZQor
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIHZhbCBmZWVkID0gKHZpZXdN
+          b2RlbC5mZWVkU3RhdGUgYXM/IExvYWRpbmdTdGF0ZS5TdWNjZXNzKT8ucmVzcG9uc2UKKyAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB2YWwgc3Bva2VuID0gYnVpbGRTdHJp
+          bmcgeworICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB2YWwgd2hv
+          ID0gZmVlZD8udXNlcm5hbWU/LnRyaW0oKS5vckVtcHR5KCkKKyAgICAgICAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgaWYgKHdoby5pc05vdEVtcHR5KCkpIGFwcGVuZCh3aG8p
+          LmFwcGVuZCgi77yMIikKKyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
+          ICAgYXBwZW5kKGZlZWQ/Lm1lc3NhZ2U/LnJpY2hUb1N0cmluZygpPy50cmltKCkub3JFbXB0eSgp
+          KQorICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIH0KKyAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgICBpZiAoc3Bva2VuLmlzQmxhbmsoKSkgeworICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBjb250ZXh0Lm1ha2VUb2Fz
+          dCgi6L+Z5p2h5biW5a2Q5rKh5pyJ5Y+v5pyX6K+755qE5paH5a2XIikKKyAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgICB9IGVsc2UgeworICAgICAgICAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICBUdHNTcGVha2VyLnRvZ2dsZShjb250ZXh0LCBzcG9rZW4p
+          CisgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgfQorICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgfQorICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
+          ICApCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIERyb3Bkb3duTWVudUl0ZW0oCiAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB0ZXh0ID0geyBUZXh0KGlmICh2aWV3
+          TW9kZWwuaXNCbG9ja2VkKSAi5Y+W5raI5ouJ6buRIiBlbHNlICLmi4npu5EiKSB9LAogICAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgb25DbGljayA9IHsKZGlmZiAtLWdpdCBhL2Fw
+          cC9zcmMvbWFpbi9qYXZhL2NvbS9leGFtcGxlL2MwMDFhcGsvY29tcG9zZS91dGlsL1R0c1NwZWFr
+          ZXIua3QgYi9hcHAvc3JjL21haW4vamF2YS9jb20vZXhhbXBsZS9jMDAxYXBrL2NvbXBvc2UvdXRp
+          bC9UdHNTcGVha2VyLmt0Cm5ldyBmaWxlIG1vZGUgMTAwNjQ0CmluZGV4IDAwMDAwMDAuLmU5MDY1
+          OGYKLS0tIC9kZXYvbnVsbAorKysgYi9hcHAvc3JjL21haW4vamF2YS9jb20vZXhhbXBsZS9jMDAx
+          YXBrL2NvbXBvc2UvdXRpbC9UdHNTcGVha2VyLmt0CkBAIC0wLDAgKzEsMTEwIEBACitwYWNrYWdl
+          IGNvbS5leGFtcGxlLmMwMDFhcGsuY29tcG9zZS51dGlsCisKK2ltcG9ydCBhbmRyb2lkLmNvbnRl
+          bnQuQ29udGV4dAoraW1wb3J0IGFuZHJvaWQuc3BlZWNoLnR0cy5UZXh0VG9TcGVlY2gKK2ltcG9y
+          dCBhbmRyb2lkLnNwZWVjaC50dHMuVXR0ZXJhbmNlUHJvZ3Jlc3NMaXN0ZW5lcgoraW1wb3J0IGFu
+          ZHJvaWR4LmNvbXBvc2UucnVudGltZS5nZXRWYWx1ZQoraW1wb3J0IGFuZHJvaWR4LmNvbXBvc2Uu
+          cnVudGltZS5tdXRhYmxlU3RhdGVPZgoraW1wb3J0IGFuZHJvaWR4LmNvbXBvc2UucnVudGltZS5z
+          ZXRWYWx1ZQoraW1wb3J0IGphdmEudXRpbC5Mb2NhbGUKKworLyoqCisgKiDns7vnu58gVFRTIOac
+          l+ivu++8iOWPqueUqOWuieWNk+iHquW4puW8leaTju+8jOS4jeW8leesrOS4ieaWueW6k++8ieOA
+          ggorICoKKyAqIOeUqOazle+8mlR0c1NwZWFrZXIudG9nZ2xlKGNvbnRleHQsIOaWh+acrCkg5byA
+          5aeL5oiW5YGc5q2i77ybCisgKiAgICAgIFR0c1NwZWFrZXIuaXNTcGVha2luZyDkvpsgQ29tcG9z
+          ZSDop4Llr5/vvIznlKjmnaXliIfmjaLoj5zljZXmlofmoYjjgIIKKyAqLworb2JqZWN0IFR0c1Nw
+          ZWFrZXIgeworCisgICAgcHJpdmF0ZSB2YXIgZW5naW5lOiBUZXh0VG9TcGVlY2g/ID0gbnVsbAor
+          ICAgIHByaXZhdGUgdmFyIHJlYWR5ID0gZmFsc2UKKyAgICBwcml2YXRlIHZhciBwZW5kaW5nOiBT
+          dHJpbmc/ID0gbnVsbAorICAgIHByaXZhdGUgdmFyIHNlc3Npb24gPSAwCisKKyAgICAvKiog5piv
+          5ZCm5q2j5Zyo5pyX6K+7ICovCisgICAgdmFyIGlzU3BlYWtpbmcgYnkgbXV0YWJsZVN0YXRlT2Yo
+          ZmFsc2UpCisgICAgICAgIHByaXZhdGUgc2V0CisKKyAgICBmdW4gdG9nZ2xlKGNvbnRleHQ6IENv
+          bnRleHQsIHRleHQ6IFN0cmluZykgeworICAgICAgICBpZiAoaXNTcGVha2luZyB8fCBlbmdpbmU/
+          LmlzU3BlYWtpbmcgPT0gdHJ1ZSkgeworICAgICAgICAgICAgc3RvcCgpCisgICAgICAgIH0gZWxz
+          ZSB7CisgICAgICAgICAgICBzcGVhayhjb250ZXh0LCB0ZXh0KQorICAgICAgICB9CisgICAgfQor
+          CisgICAgZnVuIHNwZWFrKGNvbnRleHQ6IENvbnRleHQsIHRleHQ6IFN0cmluZykgeworICAgICAg
+          ICB2YWwgY29udGVudCA9IHRleHQudHJpbSgpCisgICAgICAgIGlmIChjb250ZW50LmlzRW1wdHko
+          KSkgcmV0dXJuCisgICAgICAgIGlmIChlbmdpbmUgPT0gbnVsbCkgeworICAgICAgICAgICAgcGVu
+          ZGluZyA9IGNvbnRlbnQKKyAgICAgICAgICAgIGluaXQoY29udGV4dC5hcHBsaWNhdGlvbkNvbnRl
+          eHQpCisgICAgICAgICAgICByZXR1cm4KKyAgICAgICAgfQorICAgICAgICBpZiAoIXJlYWR5KSB7
+          CisgICAgICAgICAgICBwZW5kaW5nID0gY29udGVudAorICAgICAgICAgICAgcmV0dXJuCisgICAg
+          ICAgIH0KKyAgICAgICAgc3BlYWtOb3coY29udGVudCkKKyAgICB9CisKKyAgICBmdW4gc3RvcCgp
+          IHsKKyAgICAgICAgc2Vzc2lvbisrCisgICAgICAgIHBlbmRpbmcgPSBudWxsCisgICAgICAgIGlz
+          U3BlYWtpbmcgPSBmYWxzZQorICAgICAgICBydW5DYXRjaGluZyB7IGVuZ2luZT8uc3RvcCgpIH0K
+          KyAgICB9CisKKyAgICBwcml2YXRlIGZ1biBpbml0KGNvbnRleHQ6IENvbnRleHQpIHsKKyAgICAg
+          ICAgZW5naW5lID0gVGV4dFRvU3BlZWNoKGNvbnRleHQpIHsgc3RhdHVzIC0+CisgICAgICAgICAg
+          ICBpZiAoc3RhdHVzID09IFRleHRUb1NwZWVjaC5TVUNDRVNTKSB7CisgICAgICAgICAgICAgICAg
+          cmVhZHkgPSB0cnVlCisgICAgICAgICAgICAgICAgcnVuQ2F0Y2hpbmcgeworICAgICAgICAgICAg
+          ICAgICAgICB2YWwgcmVzdWx0ID0gZW5naW5lPy5zZXRMYW5ndWFnZShMb2NhbGUuU0lNUExJRklF
+          RF9DSElORVNFKQorICAgICAgICAgICAgICAgICAgICBpZiAocmVzdWx0ID09IFRleHRUb1NwZWVj
+          aC5MQU5HX01JU1NJTkdfREFUQSB8fAorICAgICAgICAgICAgICAgICAgICAgICAgcmVzdWx0ID09
+          IFRleHRUb1NwZWVjaC5MQU5HX05PVF9TVVBQT1JURUQKKyAgICAgICAgICAgICAgICAgICAgKSB7
+          CisgICAgICAgICAgICAgICAgICAgICAgICBlbmdpbmU/LnNldExhbmd1YWdlKExvY2FsZS5nZXRE
+          ZWZhdWx0KCkpCisgICAgICAgICAgICAgICAgICAgIH0KKyAgICAgICAgICAgICAgICAgICAgZW5n
+          aW5lPy5zZXRTcGVlY2hSYXRlKDEuMGYpCisgICAgICAgICAgICAgICAgICAgIGVuZ2luZT8uc2V0
+          T25VdHRlcmFuY2VQcm9ncmVzc0xpc3RlbmVyKAorICAgICAgICAgICAgICAgICAgICAgICAgb2Jq
+          ZWN0IDogVXR0ZXJhbmNlUHJvZ3Jlc3NMaXN0ZW5lcigpIHsKKyAgICAgICAgICAgICAgICAgICAg
+          ICAgICAgICBvdmVycmlkZSBmdW4gb25TdGFydCh1dHRlcmFuY2VJZDogU3RyaW5nKSB7CisgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgIGlzU3BlYWtpbmcgPSB0cnVlCisgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgfQorCisgICAgICAgICAgICAgICAgICAgICAgICAgICAgb3ZlcnJp
+          ZGUgZnVuIG9uRG9uZSh1dHRlcmFuY2VJZDogU3RyaW5nKSB7CisgICAgICAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgIGlzU3BlYWtpbmcgPSBmYWxzZQorICAgICAgICAgICAgICAgICAgICAgICAg
+          ICAgIH0KKworICAgICAgICAgICAgICAgICAgICAgICAgICAgIEBEZXByZWNhdGVkKCJEZXByZWNh
+          dGVkIGluIEphdmEiKQorICAgICAgICAgICAgICAgICAgICAgICAgICAgIG92ZXJyaWRlIGZ1biBv
+          bkVycm9yKHV0dGVyYW5jZUlkOiBTdHJpbmcpIHsKKyAgICAgICAgICAgICAgICAgICAgICAgICAg
+          ICAgICAgaXNTcGVha2luZyA9IGZhbHNlCisgICAgICAgICAgICAgICAgICAgICAgICAgICAgfQor
+          CisgICAgICAgICAgICAgICAgICAgICAgICAgICAgb3ZlcnJpZGUgZnVuIG9uU3RvcCh1dHRlcmFu
+          Y2VJZDogU3RyaW5nLCBpbnRlcnJ1cHRlZDogQm9vbGVhbikgeworICAgICAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgICBpc1NwZWFraW5nID0gZmFsc2UKKyAgICAgICAgICAgICAgICAgICAgICAg
+          ICAgICB9CisgICAgICAgICAgICAgICAgICAgICAgICB9CisgICAgICAgICAgICAgICAgICAgICkK
+          KyAgICAgICAgICAgICAgICB9CisgICAgICAgICAgICAgICAgdmFsIHF1ZXVlZCA9IHBlbmRpbmcK
+          KyAgICAgICAgICAgICAgICBwZW5kaW5nID0gbnVsbAorICAgICAgICAgICAgICAgIGlmIChxdWV1
+          ZWQgIT0gbnVsbCkgc3BlYWtOb3cocXVldWVkKQorICAgICAgICAgICAgfSBlbHNlIHsKKyAgICAg
+          ICAgICAgICAgICByZWFkeSA9IGZhbHNlCisgICAgICAgICAgICAgICAgcGVuZGluZyA9IG51bGwK
+          KyAgICAgICAgICAgICAgICBpc1NwZWFraW5nID0gZmFsc2UKKyAgICAgICAgICAgIH0KKyAgICAg
+          ICAgfQorICAgIH0KKworICAgIHByaXZhdGUgZnVuIHNwZWFrTm93KHRleHQ6IFN0cmluZykgewor
+          ICAgICAgICB2YWwgaWQgPSAoKytzZXNzaW9uKS50b1N0cmluZygpCisgICAgICAgIGlzU3BlYWtp
+          bmcgPSB0cnVlCisgICAgICAgIHZhbCByZXN1bHQgPSBydW5DYXRjaGluZyB7CisgICAgICAgICAg
+          ICBlbmdpbmU/LnNwZWFrKHRleHQsIFRleHRUb1NwZWVjaC5RVUVVRV9GTFVTSCwgbnVsbCwgaWQp
+          CisgICAgICAgIH0uZ2V0T3JOdWxsKCkKKyAgICAgICAgaWYgKHJlc3VsdCAhPSBUZXh0VG9TcGVl
+          Y2guU1VDQ0VTUykgaXNTcGVha2luZyA9IGZhbHNlCisgICAgfQorfQo=
+          B64_EOF
+          base64 --decode /tmp/tts.b64 > /tmp/tts.patch
+          echo "补丁大小：$(wc -c < /tmp/tts.patch) 字节"
+
+      - name: 校验并应用
+        run: |
+          git apply --check --verbose /tmp/tts.patch
+          git apply --verbose /tmp/tts.patch
+          ls -l app/src/main/java/com/example/c001apk/compose/util/TtsSpeaker.kt
+
+      - name: 提交并推送
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有改动，可能已经加过了"
+            exit 0
+          fi
+          git commit -m "帖子菜单新增系统 TTS 朗读"
+          git push origin HEAD || {
+            echo "::error::推送失败：Settings → Actions → General → Workflow permissions 改成 Read and write permissions 后重跑"
+            exit 1
+          }
