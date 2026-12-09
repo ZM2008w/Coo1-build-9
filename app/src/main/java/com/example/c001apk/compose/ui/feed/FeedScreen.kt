@@ -201,8 +201,24 @@ fun FeedScreen(
     var feedBoxSize by remember { mutableStateOf(IntSize.Zero) }
     val edgePx = with(LocalDensity.current) { 8.dp.toPx() }
     val scrollInProgress = lazyListState.isScrollInProgress
-    LaunchedEffect(scrollInProgress, pillDragging) {
-        if (scrollInProgress || pillDragging) {
+    // 只在正文区出现：正文卡、长文封面/标题/分段、帖子底部信息在屏幕里就算；评论区不算
+    val inFeedArea by remember {
+        derivedStateOf {
+            val keys = lazyListState.layoutInfo.visibleItemsInfo
+                .mapNotNull { it.key as? String }
+                .toHashSet()
+            "feed" in keys || "cover" in keys || "title" in keys ||
+                "bottom" in keys || "rows" in keys ||
+                viewModel.articleList?.any { it.key in keys } == true
+        }
+    }
+    LaunchedEffect(scrollInProgress, pillDragging, inFeedArea) {
+        if (pillDragging) {
+            showSpeakPill = true
+        } else if (!inFeedArea) {
+            // 翻到评论区：收起来，但朗读不受影响，声音继续
+            showSpeakPill = false
+        } else if (scrollInProgress) {
             showSpeakPill = true
         } else {
             delay(1500)
@@ -441,7 +457,7 @@ fun FeedScreen(
         ) {
             // 朗读悬浮球：滑动时出现、停手后淡出；可以按住拖到任意位置；朗读中常驻方便点“停止”
             AnimatedVisibility(
-                visible = showSpeakPill || pillDragging || TtsSpeaker.isSpeaking,
+                visible = showSpeakPill || pillDragging || (TtsSpeaker.isSpeaking && inFeedArea),
                 modifier = Modifier
                     .align(Alignment.Center)
                     .zIndex(2f),
