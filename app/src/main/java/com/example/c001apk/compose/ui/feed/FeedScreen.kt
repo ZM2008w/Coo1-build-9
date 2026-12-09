@@ -82,7 +82,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -200,11 +199,6 @@ fun FeedScreen(
         mutableStateOf(Offset(pillPrefs.getFloat("ratio_x", 1f), pillPrefs.getFloat("ratio_y", 0f)))
     }
     var feedBoxSize by remember { mutableStateOf(IntSize.Zero) }
-    // 朗读用：评论翻页的瞬间状态会变成 Loading，缓存最近一次非空的评论列表
-    val replySnapshot =
-        (viewModel.loadingState as? LoadingState.Success<List<HomeFeedResponse.Data>>)?.response
-    var cachedReplies by remember { mutableStateOf<List<HomeFeedResponse.Data>>(emptyList()) }
-    SideEffect { if (!replySnapshot.isNullOrEmpty()) cachedReplies = replySnapshot }
     val edgePx = with(LocalDensity.current) { 8.dp.toPx() }
     val scrollInProgress = lazyListState.isScrollInProgress
     LaunchedEffect(scrollInProgress, pillDragging) {
@@ -498,65 +492,25 @@ fun FeedScreen(
                             )
                         }
                         .clickable {
+                            // 只读正文，评论不读；长文帖的正文在 articleList 的分段里
                             val feed =
                                 (viewModel.feedState as? LoadingState.Success)?.response
-                            // 只读屏幕上正在显示的内容：正文卡可见就读正文，可见的评论读评论
-                            val replyList = if (replySnapshot.isNullOrEmpty()) cachedReplies else replySnapshot
-                            val visibleKeys = lazyListState.layoutInfo.visibleItemsInfo
-                                .mapNotNull { it.key as? String }
-                                .toHashSet()
-                            val visibleReplies = buildList {
-                                if ("topReplyRows" in visibleKeys) {
-                                    feed?.topReplyRows?.firstOrNull()?.let { add(it) }
-                                }
-                                if ("replyMeRows" in visibleKeys) {
-                                    feed?.replyMeRows?.firstOrNull()?.let { add(it) }
-                                }
-                                replyList.forEach { reply ->
-                                    val k = "${reply.entityId}${reply.dateline}${reply.fuid}${reply.likeUid}"
-                                    if (k in visibleKeys) add(reply)
-                                }
+                            val articleBody = articleList
+                                ?.map { bean -> bean.message.orEmpty().richToString().trim() }
+                                ?.filter { it.isNotEmpty() }
+                                ?.joinToString("。")
+                                .orEmpty()
+                            val bodyText = if (!articleList.isNullOrEmpty()) {
+                                articleBody.ifEmpty { feed?.message?.richToString()?.trim().orEmpty() }
+                            } else {
+                                feed?.message?.richToString()?.trim().orEmpty()
                             }
-                            var spoken = buildString {
-                                if ("feed" in visibleKeys) {
-                                    val who = feed?.username?.trim().orEmpty()
-                                    if (who.isNotEmpty()) append(who).append("，")
-                                    append(feed?.message?.richToString()?.trim().orEmpty())
-                                }
-                                val seen = HashSet<String>()
-                                visibleReplies.forEach { reply ->
-                                    val rid = reply.id.orEmpty()
-                                    if (rid.isNotEmpty() && !seen.add(rid)) return@forEach
-                                    val body = reply.message?.richToString()?.trim().orEmpty()
-                                    if (body.isEmpty()) return@forEach
-                                    val name = reply.username.orEmpty()
-                                        .replace("[置顶]", "").replace("[楼主]", "").trim()
-                                    append("。")
-                                    if (name.isNotEmpty()) append(name).append("说，")
-                                    append(body)
-                                }
-                            }
-                            if (spoken.isBlank() && replyList.isNotEmpty()) {
-                                // 屏幕上没匹配到条目时，先读已加载的前几条评论
-                                spoken = buildString {
-                                    replyList.take(5).forEach { reply ->
-                                        val body = reply.message?.richToString()?.trim().orEmpty()
-                                        if (body.isEmpty()) return@forEach
-                                        val name = reply.username.orEmpty()
-                                            .replace("[置顶]", "").replace("[楼主]", "").trim()
-                                        append("。")
-                                        if (name.isNotEmpty()) append(name).append("说，")
-                                        append(body)
-                                    }
-                                }
-                            }
-                            if (spoken.isBlank()) {
-                                // 还是没有，退回读正文
-                                spoken = buildString {
-                                    val who = feed?.username?.trim().orEmpty()
-                                    if (who.isNotEmpty()) append(who).append("，")
-                                    append(feed?.message?.richToString()?.trim().orEmpty())
-                                }
+                            val spoken = buildString {
+                                val who = feed?.username?.trim().orEmpty()
+                                if (who.isNotEmpty()) append(who).append("，")
+                                val title = feed?.title?.trim().orEmpty()
+                                if (title.isNotEmpty()) append(title).append("。")
+                                append(bodyText)
                             }
                             if (spoken.isBlank()) {
                                 context.makeToast("这条帖子没有可朗读的文字")
