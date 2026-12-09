@@ -69,6 +69,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -110,6 +111,7 @@ import com.example.c001apk.compose.ui.feed.reply.ReplyActivity
 import com.example.c001apk.compose.util.CookieUtil.isLogin
 import com.example.c001apk.compose.util.ReportType
 import com.example.c001apk.compose.util.ShareType
+import com.example.c001apk.compose.util.TtsSpeaker
 import com.example.c001apk.compose.util.Utils.richToString
 import com.example.c001apk.compose.util.copyText
 import com.example.c001apk.compose.util.getAllLinkAndText
@@ -163,6 +165,11 @@ fun FeedScreen(
     var newLocalFolder by remember { mutableStateOf("") }
     val lazyListState = rememberLazyListState()
     var dropdownMenuExpanded by remember { mutableStateOf(false) }
+
+    // 离开这个帖子时停掉朗读，避免声音跟着跑到别的页面
+    DisposableEffect(Unit) {
+        onDispose { TtsSpeaker.stop() }
+    }
 
     val scope = rememberCoroutineScope()
     val bottomSheetState = rememberModalBottomSheetState(true)
@@ -322,6 +329,25 @@ fun FeedScreen(
                                         dropdownMenuExpanded = false
                                         // 点击弹窗选择收藏单
                                         showCollectDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(if (TtsSpeaker.isSpeaking) "停止朗读" else "朗读")
+                                    },
+                                    onClick = {
+                                        dropdownMenuExpanded = false
+                                        val feed = (viewModel.feedState as? LoadingState.Success)?.response
+                                        val spoken = buildString {
+                                            val who = feed?.username?.trim().orEmpty()
+                                            if (who.isNotEmpty()) append(who).append("，")
+                                            append(feed?.message?.richToString()?.trim().orEmpty())
+                                        }
+                                        if (spoken.isBlank()) {
+                                            context.makeToast("这条帖子没有可朗读的文字")
+                                        } else {
+                                            TtsSpeaker.toggle(context, spoken)
+                                        }
                                     }
                                 )
                                 DropdownMenuItem(
