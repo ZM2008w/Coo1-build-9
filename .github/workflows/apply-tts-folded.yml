@@ -1,0 +1,179 @@
+# 朗读球改成"小条 / 展开"两态：平时只在屏幕侧边露一条 6dp 细条，点一下才展开朗读/停止；
+# 底色从接近纯黑改成半透明中灰，白天夜里都不扎眼。
+# 只改 FeedScreen.kt，Actions 内置令牌可以推送
+# 跑完去 Actions → Build APK → Run workflow 重新出包
+name: 朗读球改成细条
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    name: 朗读球可收起并调淡底色
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 修改源码
+        run: |
+          python3 - <<'PY'
+          import io, sys
+          p = "app/src/main/java/com/example/c001apk/compose/ui/feed/FeedScreen.kt"
+          s = io.open(p, encoding="utf-8").read()
+          orig = s
+
+          def swap(old, new, tag):
+              global s
+              if new in s:
+                  print("[already] " + tag); return
+              c = s.count(old)
+              if c != 1:
+                  print("[FAIL %d] %s" % (c, tag)); sys.exit(1)
+              s = s.replace(old, new, 1)
+              print("[ok] " + tag)
+
+          # A 状态
+          swap("    var pillDragging by remember { mutableStateOf(false) }",
+          """    var pillDragging by remember { mutableStateOf(false) }
+              // 平时只露一条细条，点一下才展开成「朗读/停止」
+              var pillExpanded by remember { mutableStateOf(false) }""", "加展开状态")
+
+          # B 评论区复位
+          swap("""        } else if (!inFeedArea) {
+                      // 翻到评论区：收起来，但朗读不受影响，声音继续
+                      showSpeakPill = false""",
+          """        } else if (!inFeedArea) {
+                      // 翻到评论区：收起来，但朗读不受影响，声音继续
+                      showSpeakPill = false
+                      pillExpanded = false""", "评论区复位")
+
+          # C 自动收回
+          swap("""        } else {
+                      delay(1500)
+                      showSpeakPill = false
+                  }
+              }""",
+          """        } else {
+                      delay(1500)
+                      showSpeakPill = false
+                  }
+              }
+              // 展开后 4 秒没人操作就收回成细条；朗读继续，声音不受影响
+              LaunchedEffect(pillExpanded) {
+                  if (pillExpanded) {
+                      delay(4000)
+                      if (!pillDragging) pillExpanded = false
+                  }
+              }""", "展开自动收回")
+
+          # D 常驻
+          swap("                visible = showSpeakPill || pillDragging || (TtsSpeaker.isSpeaking && inFeedArea),",
+               "                visible = inFeedArea,", "正文区常驻")
+
+          # E 配色
+          swap("""                // 夜间背景太黑，球改用更浅一档的灰；白天用深灰
+                          val pillBg =
+                              if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xF058585B)
+                              else Color(0xF02C2C2E)""",
+          """                val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                          // 底色调淡：半透明中灰，压在正文上不扎眼
+                          val pillBg = if (dark) Color(0xE67C7C80) else Color(0xE659595C)
+                          // 收起态那条细条的颜色
+                          val foldedBg = if (dark) Color(0x5CFFFFFF) else Color(0x3D000000)""", "配色调淡")
+
+          # F 阴影
+          swap("                        .shadow(8.dp, RoundedCornerShape(50))",
+               "                        .shadow(if (pillExpanded || pillDragging) 8.dp else 0.dp, RoundedCornerShape(50))",
+               "收起态去阴影")
+
+          # G 背景
+          swap("                        .background(pillBg)",
+               "                        .background(if (pillExpanded || pillDragging) pillBg else Color.Transparent)",
+               "收起态透明底")
+
+          # H 点击先展开
+          swap("""                        .clickable {
+                                      // 只读正文，评论不读；长文帖的正文在 articleList 的分段里""",
+          """                        .clickable {
+                                      if (!pillExpanded) {
+                                          // 收起态：点一下先展开
+                                          pillExpanded = true
+                                          return@clickable
+                                      }
+                                      // 只读正文，评论不读；长文帖的正文在 articleList 的分段里""", "点击先展开")
+
+          # I 点完收回
+          swap("""                            } else {
+                                          TtsSpeaker.toggle(context, spoken)
+                                      }
+                                  }""",
+          """                            } else {
+                                          TtsSpeaker.toggle(context, spoken)
+                                      }
+                                      pillExpanded = false
+                                  }""", "点完收回")
+
+          # J 两态 UI
+          swap("""                ) {
+                              Text(
+                                  text = if (TtsSpeaker.isSpeaking) "停止" else "朗读",
+                                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                  color = Color.White,
+                                  style = MaterialTheme.typography.labelLarge,
+                              )
+                          }""",
+          """                ) {
+                              if (pillExpanded || pillDragging) {
+                                  Text(
+                                      text = if (TtsSpeaker.isSpeaking) "停止" else "朗读",
+                                      modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                      color = Color.White,
+                                      style = MaterialTheme.typography.labelLarge,
+                                  )
+                              } else {
+                                  // 收起态：一条 6dp 宽的细条，点一下展开
+                                  Box(
+                                      modifier = Modifier.size(width = 24.dp, height = 56.dp),
+                                      contentAlignment = Alignment.Center,
+                                  ) {
+                                      Box(
+                                          modifier = Modifier
+                                              .size(width = 6.dp, height = 36.dp)
+                                              .clip(RoundedCornerShape(50))
+                                              .background(foldedBg)
+                                      )
+                                  }
+                              }
+                          }""", "两态界面")
+
+          io.open(p, "w", encoding="utf-8", newline="\n").write(s)
+          print("changed" if s != orig else "nochange")
+          PY
+
+      - name: 检查改动
+        run: |
+          set -euo pipefail
+          git --no-pager diff --stat
+          grep -n "pillExpanded\|foldedBg" app/src/main/java/com/example/c001apk/compose/ui/feed/FeedScreen.kt | head -20
+
+      - name: 提交并推送
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有改动，可能已经全部改过了"
+            exit 0
+          fi
+          git commit -m "朗读球改成可收起细条，底色调淡"
+          git push origin HEAD || {
+            echo "::error::推送失败：Settings → Actions → General → Workflow permissions 改成 Read and write permissions 后重跑"
+            exit 1
+          }
