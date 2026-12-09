@@ -1,0 +1,68 @@
+# 底栏未选中项（消息、设置）白天改成黑色，夜间保持原样
+# 只改 LiquidGlassBottomBarCompose.kt，Actions 内置令牌可以推送
+# 跑完去 Actions → Build APK → Run workflow 重新出包
+name: 底栏字改黑
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    name: 底栏未选中项改黑并提交
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 修改源码
+        run: |
+          python3 - <<'PY'
+          import io, sys
+          p = "app/src/main/java/com/example/c001apk/compose/ui/main/LiquidGlassBottomBarCompose.kt"
+          s = io.open(p, encoding="utf-8").read()
+          orig = s
+          old = """    val selectedColor = Color(0xFF0088FF)
+              val unselectedColor = Color(0xFF9AA8BB)
+              val tint = if (selected) selectedColor else unselectedColor"""
+          new = """    val selectedColor = Color(0xFF0088FF)
+              // 白天未选中项改成黑色：原来的浅蓝灰 #9AA8BB 在白底上太淡看不清；夜间保持原样
+              val isLightTheme = MaterialTheme.colorScheme.background.luminance() >= 0.5f
+              val unselectedColor = if (isLightTheme) Color(0xFF000000) else Color(0xFF9AA8BB)
+              val tint = if (selected) selectedColor else unselectedColor"""
+          if new in s:
+              print("[already] 底栏未选中改黑")
+          elif old in s:
+              s = s.replace(old, new, 1)
+              print("[ok] 底栏未选中改黑")
+          else:
+              print("[FAIL] 找不到底栏颜色那几行")
+              sys.exit(1)
+          io.open(p, "w", encoding="utf-8", newline="\n").write(s)
+          print("changed" if s != orig else "nochange")
+          PY
+
+      - name: 检查改动
+        run: |
+          set -euo pipefail
+          git --no-pager diff --stat
+
+      - name: 提交并推送
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有改动，可能已经改过了"
+            exit 0
+          fi
+          git commit -m "底栏未选中项白天改黑"
+          git push origin HEAD || {
+            echo "::error::推送失败：Settings → Actions → General → Workflow permissions 改成 Read and write permissions 后重跑"
+            exit 1
+          }
