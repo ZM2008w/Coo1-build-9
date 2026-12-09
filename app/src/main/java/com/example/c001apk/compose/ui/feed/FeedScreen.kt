@@ -202,7 +202,7 @@ fun FeedScreen(
     var feedBoxSize by remember { mutableStateOf(IntSize.Zero) }
     // 朗读用：评论翻页的瞬间状态会变成 Loading，缓存最近一次非空的评论列表
     val replySnapshot =
-        (viewModel.replyLoadingState as? LoadingState.Success<List<HomeFeedResponse.Data>>)?.response
+        (viewModel.loadingState as? LoadingState.Success<List<HomeFeedResponse.Data>>)?.response
     var cachedReplies by remember { mutableStateOf<List<HomeFeedResponse.Data>>(emptyList()) }
     SideEffect { if (!replySnapshot.isNullOrEmpty()) cachedReplies = replySnapshot }
     val edgePx = with(LocalDensity.current) { 8.dp.toPx() }
@@ -536,8 +536,22 @@ fun FeedScreen(
                                     append(body)
                                 }
                             }
+                            if (spoken.isBlank() && replyList.isNotEmpty()) {
+                                // 屏幕上没匹配到条目时，先读已加载的前几条评论
+                                spoken = buildString {
+                                    replyList.take(5).forEach { reply ->
+                                        val body = reply.message?.richToString()?.trim().orEmpty()
+                                        if (body.isEmpty()) return@forEach
+                                        val name = reply.username.orEmpty()
+                                            .replace("[置顶]", "").replace("[楼主]", "").trim()
+                                        append("。")
+                                        if (name.isNotEmpty()) append(name).append("说，")
+                                        append(body)
+                                    }
+                                }
+                            }
                             if (spoken.isBlank()) {
-                                // 屏幕上没识别到可读内容时，退回读正文
+                                // 还是没有，退回读正文
                                 spoken = buildString {
                                     val who = feed?.username?.trim().orEmpty()
                                     if (who.isNotEmpty()) append(who).append("，")
