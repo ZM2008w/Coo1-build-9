@@ -1,0 +1,102 @@
+# 修朗读读不到评论：上一次取错了列表（取的是「查看全部回复」弹窗的），主页评论其实在 loadingState
+# 只改 FeedScreen.kt，Actions 内置令牌可以推送
+# 跑完去 Actions → Build APK → Run workflow 重新出包
+name: 朗读读主评论
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    name: 改正评论数据源并提交
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 修改源码
+        run: |
+          python3 - <<'PY'
+          import io, sys
+          p = "app/src/main/java/com/example/c001apk/compose/ui/feed/FeedScreen.kt"
+          s = io.open(p, encoding="utf-8").read()
+          orig = s
+          def swap(old, new, tag):
+              global s
+              if new in s:
+                  print("[already] " + tag)
+                  return
+              if old not in s:
+                  print("[FAIL] 找不到要替换的内容：" + tag)
+                  sys.exit(1)
+              s = s.replace(old, new, 1)
+              print("[ok] " + tag)
+          # 0. 前置检查：必须先有「按屏朗读」那一版
+          if "val visibleKeys = lazyListState.layoutInfo.visibleItemsInfo" not in s:
+              print("[FAIL] 仓库里没有「按屏朗读」那一版代码，请先跑 apply-tts-screen.yml")
+              sys.exit(1)
+          # 1. 数据源改正：主页面评论列表是 loadingState，replyLoadingState 是底部弹窗的
+          swap("""        (viewModel.replyLoadingState as? LoadingState.Success<List<HomeFeedResponse.Data>>)?.response""",
+               """        (viewModel.loadingState as? LoadingState.Success<List<HomeFeedResponse.Data>>)?.response""",
+               "评论数据源改成主列表")
+          # 2. 兜底：屏幕上没匹配到条目时，先读已加载的前几条评论，最后才退回正文
+          swap("""                            if (spoken.isBlank()) {
+                                          // 屏幕上没识别到可读内容时，退回读正文
+                                          spoken = buildString {
+                                              val who = feed?.username?.trim().orEmpty()
+                                              if (who.isNotEmpty()) append(who).append("，")
+                                              append(feed?.message?.richToString()?.trim().orEmpty())
+                                          }
+                                      }""",
+               """                            if (spoken.isBlank() && replyList.isNotEmpty()) {
+                                          // 屏幕上没匹配到条目时，先读已加载的前几条评论
+                                          spoken = buildString {
+                                              replyList.take(5).forEach { reply ->
+                                                  val body = reply.message?.richToString()?.trim().orEmpty()
+                                                  if (body.isEmpty()) return@forEach
+                                                  val name = reply.username.orEmpty()
+                                                      .replace("[置顶]", "").replace("[楼主]", "").trim()
+                                                  append("。")
+                                                  if (name.isNotEmpty()) append(name).append("说，")
+                                                  append(body)
+                                              }
+                                          }
+                                      }
+                                      if (spoken.isBlank()) {
+                                          // 还是没有，退回读正文
+                                          spoken = buildString {
+                                              val who = feed?.username?.trim().orEmpty()
+                                              if (who.isNotEmpty()) append(who).append("，")
+                                              append(feed?.message?.richToString()?.trim().orEmpty())
+                                          }
+                                      }""",
+               "加评论兜底")
+          io.open(p, "w", encoding="utf-8", newline="\n").write(s)
+          print("changed" if s != orig else "nochange")
+          PY
+
+      - name: 检查改动
+        run: |
+          set -euo pipefail
+          git --no-pager diff --stat
+
+      - name: 提交并推送
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有改动，可能已经全部改过了"
+            exit 0
+          fi
+          git commit -m "朗读改用主评论列表并加兜底"
+          git push origin HEAD || {
+            echo "::error::推送失败：Settings → Actions → General → Workflow permissions 改成 Read and write permissions 后重跑"
+            exit 1
+          }
