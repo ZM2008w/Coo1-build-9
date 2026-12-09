@@ -1,0 +1,67 @@
+# 修上一版朗读悬浮球的编译错误：pillSize 那行把类型参数写成了 <IntSize.Zero>，改成 (IntSize.Zero)
+# 只改 FeedScreen.kt 的一行，Actions 内置令牌可以推送
+# 跑完去 Actions → Build APK → Run workflow 重新出包
+name: 修朗读编译错误
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    name: 修一行并提交
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 还原补丁
+        run: |
+          set -euo pipefail
+          cat > /tmp/fix.b64 <<'B64_EOF'
+          ZGlmZiAtLWdpdCBhL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9leGFtcGxlL2MwMDFhcGsvY29tcG9z
+          ZS91aS9mZWVkL0ZlZWRTY3JlZW4ua3QgYi9hcHAvc3JjL21haW4vamF2YS9jb20vZXhhbXBsZS9j
+          MDAxYXBrL2NvbXBvc2UvdWkvZmVlZC9GZWVkU2NyZWVuLmt0CmluZGV4IGVjNTVlM2IuLjRkYmJi
+          M2EgMTAwNjQ0Ci0tLSBhL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9leGFtcGxlL2MwMDFhcGsvY29t
+          cG9zZS91aS9mZWVkL0ZlZWRTY3JlZW4ua3QKKysrIGIvYXBwL3NyYy9tYWluL2phdmEvY29tL2V4
+          YW1wbGUvYzAwMWFway9jb21wb3NlL3VpL2ZlZWQvRmVlZFNjcmVlbi5rdApAQCAtMTg3LDcgKzE4
+          Nyw3IEBAIGZ1biBGZWVkU2NyZWVuKAogICAgIHZhciBzaG93U3BlYWtQaWxsIGJ5IHJlbWVtYmVy
+          IHsgbXV0YWJsZVN0YXRlT2YoZmFsc2UpIH0KICAgICB2YXIgcGlsbERyYWdnaW5nIGJ5IHJlbWVt
+          YmVyIHsgbXV0YWJsZVN0YXRlT2YoZmFsc2UpIH0KICAgICB2YXIgcGlsbFBvcyBieSByZW1lbWJl
+          ciB7IG11dGFibGVTdGF0ZU9mPE9mZnNldD8+KG51bGwpIH0KLSAgICB2YXIgcGlsbFNpemUgYnkg
+          cmVtZW1iZXIgeyBtdXRhYmxlU3RhdGVPZjxJbnRTaXplLlplcm8+IH0KKyAgICB2YXIgcGlsbFNp
+          emUgYnkgcmVtZW1iZXIgeyBtdXRhYmxlU3RhdGVPZihJbnRTaXplLlplcm8pIH0KICAgICAvLyDo
+          rrDkvY/mi5bliqjlkI7nmoTkvY3nva7vvJrlrZjmiJDnm7jlr7nlrrnlmajkuK3lv4PnmoTnmb7l
+          iIbmr5TvvIzmjaLlsY/luZXlsLrlr7jkuZ/kuI3kvJrot5HlgY8KICAgICB2YWwgcGlsbFByZWZz
+          ID0gcmVtZW1iZXIoY29udGV4dCkgewogICAgICAgICBjb250ZXh0LmdldFNoYXJlZFByZWZlcmVu
+          Y2VzKCJ0dHNfcGlsbF9wb3MiLCBDb250ZXh0Lk1PREVfUFJJVkFURSkK
+          B64_EOF
+          base64 --decode /tmp/fix.b64 > /tmp/fix.patch
+          echo "补丁大小：$(wc -c < /tmp/fix.patch) 字节"
+
+      - name: 校验并应用
+        run: |
+          set -euo pipefail
+          git apply --check --verbose /tmp/fix.patch
+          git apply --verbose /tmp/fix.patch
+          grep -n "pillSize by remember" app/src/main/java/com/example/c001apk/compose/ui/feed/FeedScreen.kt
+
+      - name: 提交并推送
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有改动，可能已经改过了"
+            exit 0
+          fi
+          git commit -m "修朗读悬浮球 pillSize 类型参数笔误"
+          git push origin HEAD || {
+            echo "::error::推送失败：Settings → Actions → General → Workflow permissions 改成 Read and write permissions 后重跑"
+            exit 1
+          }
