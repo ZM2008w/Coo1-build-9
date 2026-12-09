@@ -2,6 +2,7 @@ package com.example.c001apk.compose.ui.feed
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import com.example.c001apk.compose.ui.component.CoilLoader
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.width
@@ -90,6 +91,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -452,8 +454,9 @@ fun FeedScreen(
                     modifier = Modifier
                         .offset { IntOffset(home.x.roundToInt(), home.y.roundToInt()) }
                         .onSizeChanged { pillSize = it }
+                        .shadow(8.dp, RoundedCornerShape(50))
                         .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
+                        .background(Color(0xF02C2C2E))
                         .pointerInput(maxDx, maxDy) {
                             detectDragGestures(
                                 onDragStart = { pillDragging = true },
@@ -486,10 +489,28 @@ fun FeedScreen(
                         .clickable {
                             val feed =
                                 (viewModel.feedState as? LoadingState.Success)?.response
+                            val replies = buildList {
+                                feed?.topReplyRows?.firstOrNull()?.let { add(it) }
+                                feed?.replyMeRows?.firstOrNull()?.let { add(it) }
+                                (viewModel.replyLoadingState as? LoadingState.Success<List<HomeFeedResponse.Data>>)
+                                    ?.response?.let { addAll(it) }
+                            }
                             val spoken = buildString {
                                 val who = feed?.username?.trim().orEmpty()
                                 if (who.isNotEmpty()) append(who).append("，")
                                 append(feed?.message?.richToString()?.trim().orEmpty())
+                                val seen = HashSet<String>()
+                                replies.forEach { reply ->
+                                    val rid = reply.id.orEmpty()
+                                    if (rid.isNotEmpty() && !seen.add(rid)) return@forEach
+                                    val body = reply.message?.richToString()?.trim().orEmpty()
+                                    if (body.isEmpty()) return@forEach
+                                    val name = reply.username.orEmpty()
+                                        .replace("[置顶]", "").replace("[楼主]", "").trim()
+                                    append("。")
+                                    if (name.isNotEmpty()) append(name).append("说，")
+                                    append(body)
+                                }
                             }
                             if (spoken.isBlank()) {
                                 context.makeToast("这条帖子没有可朗读的文字")
@@ -501,7 +522,7 @@ fun FeedScreen(
                     Text(
                         text = if (TtsSpeaker.isSpeaking) "停止" else "朗读",
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = Color.White,
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
