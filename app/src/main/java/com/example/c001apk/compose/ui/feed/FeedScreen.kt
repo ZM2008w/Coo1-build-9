@@ -189,6 +189,8 @@ fun FeedScreen(
     // 朗读悬浮球：页面一滑动就出现，停手 1.5 秒后自动收起（拖动期间保持显示）
     var showSpeakPill by remember { mutableStateOf(false) }
     var pillDragging by remember { mutableStateOf(false) }
+    // 平时只露一条细条，点一下才展开成「朗读/停止」
+    var pillExpanded by remember { mutableStateOf(false) }
     var pillPos by remember { mutableStateOf<Offset?>(null) }
     var pillSize by remember { mutableStateOf(IntSize.Zero) }
     // 记住拖动后的位置：存成相对容器中心的百分比，换屏幕尺寸也不会跑偏
@@ -218,11 +220,19 @@ fun FeedScreen(
         } else if (!inFeedArea) {
             // 翻到评论区：收起来，但朗读不受影响，声音继续
             showSpeakPill = false
+            pillExpanded = false
         } else if (scrollInProgress) {
             showSpeakPill = true
         } else {
             delay(1500)
             showSpeakPill = false
+        }
+    }
+    // 展开后 4 秒没人操作就收回成细条；朗读继续，声音不受影响
+    LaunchedEffect(pillExpanded) {
+        if (pillExpanded) {
+            delay(4000)
+            if (!pillDragging) pillExpanded = false
         }
     }
 
@@ -457,7 +467,7 @@ fun FeedScreen(
         ) {
             // 朗读悬浮球：滑动时出现、停手后淡出；可以按住拖到任意位置；朗读中常驻方便点“停止”
             AnimatedVisibility(
-                visible = showSpeakPill || pillDragging || (TtsSpeaker.isSpeaking && inFeedArea),
+                visible = inFeedArea,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .zIndex(2f),
@@ -467,17 +477,18 @@ fun FeedScreen(
                 val maxDx = ((feedBoxSize.width - pillSize.width) / 2f - edgePx).coerceAtLeast(0f)
                 val maxDy = ((feedBoxSize.height - pillSize.height) / 2f).coerceAtLeast(0f)
                 val home = pillPos ?: Offset(maxDx * pillRatio.x, maxDy * pillRatio.y)
-                // 夜间背景太黑，球改用更浅一档的灰；白天用深灰
-                val pillBg =
-                    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xF058585B)
-                    else Color(0xF02C2C2E)
+                val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                // 底色调淡：半透明中灰，压在正文上不扎眼
+                val pillBg = if (dark) Color(0xE67C7C80) else Color(0xE659595C)
+                // 收起态那条细条的颜色
+                val foldedBg = if (dark) Color(0x5CFFFFFF) else Color(0x3D000000)
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(home.x.roundToInt(), home.y.roundToInt()) }
                         .onSizeChanged { pillSize = it }
-                        .shadow(8.dp, RoundedCornerShape(50))
+                        .shadow(if (pillExpanded || pillDragging) 8.dp else 0.dp, RoundedCornerShape(50))
                         .clip(RoundedCornerShape(50))
-                        .background(pillBg)
+                        .background(if (pillExpanded || pillDragging) pillBg else Color.Transparent)
                         .pointerInput(maxDx, maxDy) {
                             detectDragGestures(
                                 onDragStart = { pillDragging = true },
@@ -508,6 +519,11 @@ fun FeedScreen(
                             )
                         }
                         .clickable {
+                            if (!pillExpanded) {
+                                // 收起态：点一下先展开
+                                pillExpanded = true
+                                return@clickable
+                            }
                             // 只读正文，评论不读；长文帖的正文在 articleList 的分段里
                             val feed =
                                 (viewModel.feedState as? LoadingState.Success)?.response
@@ -533,14 +549,30 @@ fun FeedScreen(
                             } else {
                                 TtsSpeaker.toggle(context, spoken)
                             }
+                            pillExpanded = false
                         }
                 ) {
-                    Text(
-                        text = if (TtsSpeaker.isSpeaking) "停止" else "朗读",
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                    if (pillExpanded || pillDragging) {
+                        Text(
+                            text = if (TtsSpeaker.isSpeaking) "停止" else "朗读",
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    } else {
+                        // 收起态：一条 6dp 宽的细条，点一下展开
+                        Box(
+                            modifier = Modifier.size(width = 24.dp, height = 56.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 6.dp, height = 36.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(foldedBg)
+                            )
+                        }
+                    }
                 }
             }
             LazyColumn(
