@@ -1,0 +1,101 @@
+# 朗读球只在正文区出现：翻到评论区自动收起且不再弹出，朗读本身不受影响继续播
+# 只改 FeedScreen.kt，Actions 内置令牌可以推送
+# 跑完去 Actions → Build APK → Run workflow 重新出包
+name: 朗读球只在正文
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    name: 按区域控制朗读球并提交
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 修改源码
+        run: |
+          python3 - <<'PY'
+          import io, sys
+          p = "app/src/main/java/com/example/c001apk/compose/ui/feed/FeedScreen.kt"
+          s = io.open(p, encoding="utf-8").read()
+          orig = s
+          def swap(old, new, tag):
+              global s
+              if new in s:
+                  print("[already] " + tag)
+                  return
+              if old not in s:
+                  print("[FAIL] 找不到要替换的内容：" + tag)
+                  sys.exit(1)
+              s = s.replace(old, new, 1)
+              print("[ok] " + tag)
+          # 1. 判断当前屏幕是否在正文区，并让球的显示跟着区域走
+          swap("""    val scrollInProgress = lazyListState.isScrollInProgress
+              LaunchedEffect(scrollInProgress, pillDragging) {
+                  if (scrollInProgress || pillDragging) {
+                      showSpeakPill = true
+                  } else {
+                      delay(1500)
+                      showSpeakPill = false
+                  }
+              }""",
+          """    val scrollInProgress = lazyListState.isScrollInProgress
+              // 只在正文区出现：正文卡、长文封面/标题/分段、帖子底部信息在屏幕里就算；评论区不算
+              val inFeedArea by remember {
+                  derivedStateOf {
+                      val keys = lazyListState.layoutInfo.visibleItemsInfo
+                          .mapNotNull { it.key as? String }
+                          .toHashSet()
+                      "feed" in keys || "cover" in keys || "title" in keys ||
+                          "bottom" in keys || "rows" in keys ||
+                          viewModel.articleList?.any { it.key in keys } == true
+                  }
+              }
+              LaunchedEffect(scrollInProgress, pillDragging, inFeedArea) {
+                  if (pillDragging) {
+                      showSpeakPill = true
+                  } else if (!inFeedArea) {
+                      // 翻到评论区：收起来，但朗读不受影响，声音继续
+                      showSpeakPill = false
+                  } else if (scrollInProgress) {
+                      showSpeakPill = true
+                  } else {
+                      delay(1500)
+                      showSpeakPill = false
+                  }
+              }""", "按区域显示朗读球")
+          # 2. 朗读中常驻，但仅限正文区；评论区即使正在读也收起
+          swap("                visible = showSpeakPill || pillDragging || TtsSpeaker.isSpeaking,",
+               "                visible = showSpeakPill || pillDragging || (TtsSpeaker.isSpeaking && inFeedArea),",
+               "朗读中常驻加正文区条件")
+          io.open(p, "w", encoding="utf-8", newline="\n").write(s)
+          print("changed" if s != orig else "nochange")
+          PY
+
+      - name: 检查改动
+        run: |
+          set -euo pipefail
+          git --no-pager diff --stat
+
+      - name: 提交并推送
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有改动，可能已经全部改过了"
+            exit 0
+          fi
+          git commit -m "朗读球只在正文区出现"
+          git push origin HEAD || {
+            echo "::error::推送失败：Settings → Actions → General → Workflow permissions 改成 Read and write permissions 后重跑"
+            exit 1
+          }
