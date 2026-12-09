@@ -1,9 +1,8 @@
 name: Build APK
 
 on:
+  # 只手动触发，提交代码不会自己开始构建
   workflow_dispatch:
-  push:
-    branches: [ main, master ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -65,7 +64,7 @@ jobs:
       - name: Upload APK (Actions artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: Coo1-apk
+          name: 自用安装包
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
@@ -75,14 +74,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Coo1 ${{ github.run_number }}
+          name: 自用 ${{ github.run_number }}
           body: |
             自动构建产物（永久保存）
             - commit: ${{ github.sha }}
             - run: ${{ github.run_id }}
           files: app/build/outputs/apk/release/*.apk
-          make_latest: true
-          draft: false
+          # 草稿发布：只有本人能看到和下载，别人在 Releases 页面看不到
+          make_latest: false
+          draft: true
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
