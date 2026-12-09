@@ -354,7 +354,9 @@ private fun RowScope.LiquidTabItem(
 ) {
     val scale = LocalLiquidBottomTabScale.current
     val selectedColor = Color(0xFF0088FF)
-    val unselectedColor = Color(0xFF9AA8BB)
+    // 白天未选中项改成黑色：原来的浅蓝灰 #9AA8BB 在白底上太淡看不清；夜间保持原样
+    val isLightTheme = MaterialTheme.colorScheme.background.luminance() >= 0.5f
+    val unselectedColor = if (isLightTheme) Color(0xFF000000) else Color(0xFF9AA8BB)
     val tint = if (selected) selectedColor else unselectedColor
 
     Column(
