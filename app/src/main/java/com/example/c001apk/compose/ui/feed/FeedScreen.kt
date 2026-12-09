@@ -10,6 +10,7 @@ import com.example.c001apk.compose.ui.component.Ios26TopBar
 
 import androidx.compose.material.icons.filled.MoreHoriz
 import android.app.Activity.RESULT_OK
+import android.content.Context
 import android.content.Intent
 import android.os.Build.VERSION.SDK_INT
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,10 +25,12 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -86,6 +89,14 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.core.app.ActivityOptionsCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.c001apk.compose.R
@@ -120,6 +131,7 @@ import com.example.c001apk.compose.util.isScrollingUp
 import com.example.c001apk.compose.util.makeToast
 import com.example.c001apk.compose.util.noRippleClickable
 import com.example.c001apk.compose.util.shareText
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -169,6 +181,30 @@ fun FeedScreen(
     // 离开这个帖子时停掉朗读，避免声音跟着跑到别的页面
     DisposableEffect(Unit) {
         onDispose { TtsSpeaker.stop() }
+    }
+
+    // 朗读悬浮球：页面一滑动就出现，停手 1.5 秒后自动收起（拖动期间保持显示）
+    var showSpeakPill by remember { mutableStateOf(false) }
+    var pillDragging by remember { mutableStateOf(false) }
+    var pillPos by remember { mutableStateOf<Offset?>(null) }
+    var pillSize by remember { mutableStateOf<IntSize.Zero> }
+    // 记住拖动后的位置：存成相对容器中心的百分比，换屏幕尺寸也不会跑偏
+    val pillPrefs = remember(context) {
+        context.getSharedPreferences("tts_pill_pos", Context.MODE_PRIVATE)
+    }
+    var pillRatio by remember {
+        mutableStateOf(Offset(pillPrefs.getFloat("ratio_x", 1f), pillPrefs.getFloat("ratio_y", 0f)))
+    }
+    var feedBoxSize by remember { mutableStateOf(IntSize.Zero) }
+    val edgePx = with(LocalDensity.current) { 8.dp.toPx() }
+    val scrollInProgress = lazyListState.isScrollInProgress
+    LaunchedEffect(scrollInProgress, pillDragging) {
+        if (scrollInProgress || pillDragging) {
+            showSpeakPill = true
+        } else {
+            delay(1500)
+            showSpeakPill = false
+        }
     }
 
     val scope = rememberCoroutineScope()
@@ -332,25 +368,6 @@ fun FeedScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = {
-                                        Text(if (TtsSpeaker.isSpeaking) "停止朗读" else "朗读")
-                                    },
-                                    onClick = {
-                                        dropdownMenuExpanded = false
-                                        val feed = (viewModel.feedState as? LoadingState.Success)?.response
-                                        val spoken = buildString {
-                                            val who = feed?.username?.trim().orEmpty()
-                                            if (who.isNotEmpty()) append(who).append("，")
-                                            append(feed?.message?.richToString()?.trim().orEmpty())
-                                        }
-                                        if (spoken.isBlank()) {
-                                            context.makeToast("这条帖子没有可朗读的文字")
-                                        } else {
-                                            TtsSpeaker.toggle(context, spoken)
-                                        }
-                                    }
-                                )
-                                DropdownMenuItem(
                                     text = { Text(if (viewModel.isBlocked) "取消拉黑" else "拉黑") },
                                     onClick = {
                                         dropdownMenuExpanded = false
@@ -419,8 +436,80 @@ fun FeedScreen(
                 )
             }
         ) {
+            // 朗读悬浮球：滑动时出现、停手后淡出；可以按住拖到任意位置；朗读中常驻方便点“停止”
+            AnimatedVisibility(
+                visible = showSpeakPill || pillDragging || TtsSpeaker.isSpeaking,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .zIndex(2f),
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                val maxDx = ((feedBoxSize.width - pillSize.width) / 2f - edgePx).coerceAtLeast(0f)
+                val maxDy = ((feedBoxSize.height - pillSize.height) / 2f).coerceAtLeast(0f)
+                val home = pillPos ?: Offset(maxDx * pillRatio.x, maxDy * pillRatio.y)
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(home.x.roundToInt(), home.y.roundToInt()) }
+                        .onSizeChanged { pillSize = it }
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
+                        .pointerInput(maxDx, maxDy) {
+                            detectDragGestures(
+                                onDragStart = { pillDragging = true },
+                                onDragEnd = {
+                                    pillDragging = false
+                                    val p = pillPos
+                                    if (p != null && maxDx > 1f && maxDy > 1f) {
+                                        val r = Offset(
+                                            (p.x / maxDx).coerceIn(-1f, 1f),
+                                            (p.y / maxDy).coerceIn(-1f, 1f),
+                                        )
+                                        pillRatio = r
+                                        pillPrefs.edit()
+                                            .putFloat("ratio_x", r.x)
+                                            .putFloat("ratio_y", r.y)
+                                            .apply()
+                                    }
+                                },
+                                onDragCancel = { pillDragging = false },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val from = pillPos ?: Offset(maxDx * pillRatio.x, maxDy * pillRatio.y)
+                                    pillPos = Offset(
+                                        (from.x + dragAmount.x).coerceIn(-maxDx, maxDx),
+                                        (from.y + dragAmount.y).coerceIn(-maxDy, maxDy),
+                                    )
+                                }
+                            )
+                        }
+                        .clickable {
+                            val feed =
+                                (viewModel.feedState as? LoadingState.Success)?.response
+                            val spoken = buildString {
+                                val who = feed?.username?.trim().orEmpty()
+                                if (who.isNotEmpty()) append(who).append("，")
+                                append(feed?.message?.richToString()?.trim().orEmpty())
+                            }
+                            if (spoken.isBlank()) {
+                                context.makeToast("这条帖子没有可朗读的文字")
+                            } else {
+                                TtsSpeaker.toggle(context, spoken)
+                            }
+                        }
+                ) {
+                    Text(
+                        text = if (TtsSpeaker.isSpeaking) "停止" else "朗读",
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { feedBoxSize = it },
                 contentPadding = PaddingValues(top = 4.dp, bottom = paddingValues.calculateBottomPadding() + 20.dp),
                 state = lazyListState
             ) {
