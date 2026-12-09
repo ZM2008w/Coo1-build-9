@@ -1,0 +1,121 @@
+# 朗读悬浮球：底色改成固定深灰白字（日夜都清楚），朗读内容加上评论区
+# 同时兜底修上一版 pillSize 那行的类型参数笔误（已修过会自动跳过）
+# 只改 FeedScreen.kt，Actions 内置令牌可以推送
+# 跑完去 Actions → Build APK → Run workflow 重新出包
+name: 朗读球配色与评论
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    name: 改配色与朗读内容并提交
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 修改源码
+        run: |
+          python3 - <<'PY'
+          import io, sys
+          p = "app/src/main/java/com/example/c001apk/compose/ui/feed/FeedScreen.kt"
+          s = io.open(p, encoding="utf-8").read()
+          orig = s
+          def swap(old, new, tag):
+              global s
+              if new in s:
+                  print("[already] " + tag)
+                  return
+              if old not in s:
+                  print("[FAIL] 找不到要替换的内容：" + tag)
+                  sys.exit(1)
+              s = s.replace(old, new, 1)
+              print("[ok] " + tag)
+          # 1. 兜底修上一版 pillSize 那行的类型参数笔误
+          swap("mutableStateOf<IntSize.Zero>", "mutableStateOf(IntSize.Zero)", "pillSize 类型参数")
+          # 2. 补两个导入
+          if "import androidx.compose.ui.draw.shadow\n" not in s:
+              swap("import androidx.compose.ui.draw.clip\n",
+                   "import androidx.compose.ui.draw.clip\nimport androidx.compose.ui.draw.shadow\n", "导入 shadow")
+          if "import androidx.compose.ui.graphics.Color\n" not in s:
+              swap("import androidx.compose.ui.geometry.Offset\n",
+                   "import androidx.compose.ui.geometry.Offset\nimport androidx.compose.ui.graphics.Color\n", "导入 Color")
+          # 3. 悬浮球底色：固定深灰 + 白字，日夜都不融进背景
+          swap("""                        .clip(RoundedCornerShape(50))
+                                  .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))""",
+               """                        .shadow(8.dp, RoundedCornerShape(50))
+                                  .clip(RoundedCornerShape(50))
+                                  .background(Color(0xF02C2C2E))""", "悬浮球底色")
+          swap("""                        text = if (TtsSpeaker.isSpeaking) "停止" else "朗读",
+                                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                  color = MaterialTheme.colorScheme.primary,""",
+               """                        text = if (TtsSpeaker.isSpeaking) "停止" else "朗读",
+                                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                  color = Color.White,""", "悬浮球文字颜色")
+          # 4. 朗读内容加上评论区
+          old_spoken = """                            val spoken = buildString {
+                                          val who = feed?.username?.trim().orEmpty()
+                                          if (who.isNotEmpty()) append(who).append("，")
+                                          append(feed?.message?.richToString()?.trim().orEmpty())
+                                      }"""
+          new_spoken = """                            val replies = buildList {
+                                          feed?.topReplyRows?.firstOrNull()?.let { add(it) }
+                                          feed?.replyMeRows?.firstOrNull()?.let { add(it) }
+                                          (viewModel.replyLoadingState as? LoadingState.Success<List<HomeFeedResponse.Data>>)
+                                              ?.response?.let { addAll(it) }
+                                      }
+                                      val spoken = buildString {
+                                          val who = feed?.username?.trim().orEmpty()
+                                          if (who.isNotEmpty()) append(who).append("，")
+                                          append(feed?.message?.richToString()?.trim().orEmpty())
+                                          val seen = HashSet<String>()
+                                          replies.forEach { reply ->
+                                              val rid = reply.id.orEmpty()
+                                              if (rid.isNotEmpty() && !seen.add(rid)) return@forEach
+                                              val body = reply.message?.richToString()?.trim().orEmpty()
+                                              if (body.isEmpty()) return@forEach
+                                              val name = reply.username?.trim().orEmpty()
+                                              append("。")
+                                              if (name.isNotEmpty()) append(name).append("说，")
+                                              append(body)
+                                          }
+                                      }"""
+          if "val seen = HashSet<String>()" in s:
+              print("[already] 朗读内容加评论")
+          else:
+              swap(old_spoken, new_spoken, "朗读内容加评论")
+          # 5. 用户名里带的 [置顶]/[楼主] 标签不读出来
+          swap("""                                    val name = reply.username?.trim().orEmpty()""",
+               """                                    val name = reply.username.orEmpty()
+                                                  .replace("[置顶]", "").replace("[楼主]", "").trim()""",
+               "去掉用户名里的置顶标签")
+          io.open(p, "w", encoding="utf-8", newline="\n").write(s)
+          print("changed" if s != orig else "nochange")
+          PY
+
+      - name: 检查改动
+        run: |
+          set -euo pipefail
+          git --no-pager diff --stat
+
+      - name: 提交并推送
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有改动，可能已经全部改过了"
+            exit 0
+          fi
+          git commit -m "朗读球改深色底白字并朗读评论"
+          git push origin HEAD || {
+            echo "::error::推送失败：Settings → Actions → General → Workflow permissions 改成 Read and write permissions 后重跑"
+            exit 1
+          }
