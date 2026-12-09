@@ -1,0 +1,78 @@
+# Build APK 改为「只给自己用」：取消自动触发，构建结果只发草稿 Release（别人看不到）
+# 补丁已内置，直接跑；需要 Read and write 权限；跑过后去 Actions → Build APK → Run workflow 手动出包
+name: 构建改手动
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  manual:
+    name: 改成手动+草稿发布
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 还原补丁
+        run: |
+          set -euo pipefail
+          cat > /tmp/manual.b64 <<'B64_EOF'
+          ZGlmZiAtLWdpdCBhLy5naXRodWIvd29ya2Zsb3dzL2FuZHJvaWQueW1sIGIvLmdpdGh1Yi93b3Jr
+          Zmxvd3MvYW5kcm9pZC55bWwKaW5kZXggMzVkMDRkNC4uOGRjMmMzNyAxMDA2NDQKLS0tIGEvLmdp
+          dGh1Yi93b3JrZmxvd3MvYW5kcm9pZC55bWwKKysrIGIvLmdpdGh1Yi93b3JrZmxvd3MvYW5kcm9p
+          ZC55bWwKQEAgLTEsMTAgKzEsOSBAQAogbmFtZTogQnVpbGQgQVBLCiAKIG9uOgorICAjIOWPquWF
+          geiuuOaJi+WKqOinpuWPke+8muWOu+aOiSBwdXNo77yM5Lu75L2V5o+Q5Lqk6YO95LiN5Lya6Ieq
+          5Yqo5byA5aeL5p6E5bu6CiAgIHdvcmtmbG93X2Rpc3BhdGNoOgotICBwdXNoOgotICAgIGJyYW5j
+          aGVzOiBbIG1haW4sIG1hc3RlciBdCiAKIGNvbmN1cnJlbmN5OgogICBncm91cDogJHt7IGdpdGh1
+          Yi53b3JrZmxvdyB9fS0ke3sgZ2l0aHViLnJlZiB9fQogICBjYW5jZWwtaW4tcHJvZ3Jlc3M6IHRy
+          dWUKQEAgLTY0LDkgKzYzLDkgQEAgam9iczoKIAogICAgICAgLSBuYW1lOiBVcGxvYWQgQVBLIChB
+          Y3Rpb25zIGFydGlmYWN0KQogICAgICAgICB1c2VzOiBhY3Rpb25zL3VwbG9hZC1hcnRpZmFjdEB2
+          NAogICAgICAgICB3aXRoOgotICAgICAgICAgIG5hbWU6IENvbzEtYXBrCisgICAgICAgICAgbmFt
+          ZTog5oiR55qE5omL5py65LiT55So5YyFCiAgICAgICAgICAgcGF0aDogYXBwL2J1aWxkL291dHB1
+          dHMvYXBrL3JlbGVhc2UvKi5hcGsKICAgICAgICAgICBpZi1uby1maWxlcy1mb3VuZDogZXJyb3IK
+          IAogICAgICAgIyDmsLjkuYXkv53lrZjvvJroh6rliqjlj5HluIPliLAgUmVsZWFzZXPvvIzlm7rl
+          rprkuIvovb3pk77mjqXjgIHkuI3ov4fmnJ8KQEAgLTc0LDE2ICs3MywxNyBAQCBqb2JzOgogICAg
+          ICAgICBpZjogc3VjY2VzcygpCiAgICAgICAgIHVzZXM6IHNvZnRwcm9wcy9hY3Rpb24tZ2gtcmVs
+          ZWFzZUB2MgogICAgICAgICB3aXRoOgogICAgICAgICAgIHRhZ19uYW1lOiBidWlsZC0ke3sgZ2l0
+          aHViLnJ1bl9udW1iZXIgfX0KLSAgICAgICAgICBuYW1lOiBDb28xICR7eyBnaXRodWIucnVuX251
+          bWJlciB9fQorICAgICAgICAgIG5hbWU6IOiHqueUqCAke3sgZ2l0aHViLnJ1bl9udW1iZXIgfX0K
+          ICAgICAgICAgICBib2R5OiB8CiAgICAgICAgICAgICDoh6rliqjmnoTlu7rkuqfnianvvIjmsLjk
+          uYXkv53lrZjvvIkKICAgICAgICAgICAgIC0gY29tbWl0OiAke3sgZ2l0aHViLnNoYSB9fQogICAg
+          ICAgICAgICAgLSBydW46ICR7eyBnaXRodWIucnVuX2lkIH19CiAgICAgICAgICAgZmlsZXM6IGFw
+          cC9idWlsZC9vdXRwdXRzL2Fway9yZWxlYXNlLyouYXBrCi0gICAgICAgICAgbWFrZV9sYXRlc3Q6
+          IHRydWUKLSAgICAgICAgICBkcmFmdDogZmFsc2UKKyAgICAgICAgICAjIOiNieeov+WPkeW4g++8
+          muWPquacieS9oO+8iOacieWGmeadg+mZkO+8ieiDveeci+ingeWSjOS4i+i9ve+8jOWIq+S6uuaJ
+          k+W8gCBSZWxlYXNlcyDnnIvkuI3liLAKKyAgICAgICAgICBtYWtlX2xhdGVzdDogZmFsc2UKKyAg
+          ICAgICAgICBkcmFmdDogdHJ1ZQogICAgICAgICAgIHByZXJlbGVhc2U6IGZhbHNlCiAgICAgICAg
+          IGVudjoKICAgICAgICAgICBHSVRIVUJfVE9LRU46ICR7eyBzZWNyZXRzLkdJVEhVQl9UT0tFTiB9
+          fQogCg==
+          B64_EOF
+          base64 --decode /tmp/manual.b64 > /tmp/manual.patch
+          echo "补丁大小：$(wc -c < /tmp/manual.patch) 字节"
+
+      - name: 校验并应用
+        run: |
+          git apply --check --verbose /tmp/manual.patch
+          git apply --verbose /tmp/manual.patch
+          grep -n "draft\|workflow_dispatch\|push:" .github/workflows/android.yml | head
+
+      - name: 提交并推送
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有改动，可能已经改过了"
+            exit 0
+          fi
+          git commit -m "Build APK 改为手动触发，产物只发草稿 Release"
+          git push origin HEAD || {
+            echo "::error::推送失败：Settings → Actions → General → Workflow permissions 改成 Read and write permissions 后重跑"
+            exit 1
+          }
