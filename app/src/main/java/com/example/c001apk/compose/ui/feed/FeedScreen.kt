@@ -82,6 +82,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -198,6 +200,11 @@ fun FeedScreen(
         mutableStateOf(Offset(pillPrefs.getFloat("ratio_x", 1f), pillPrefs.getFloat("ratio_y", 0f)))
     }
     var feedBoxSize by remember { mutableStateOf(IntSize.Zero) }
+    // 朗读用：评论翻页的瞬间状态会变成 Loading，缓存最近一次非空的评论列表
+    val replySnapshot =
+        (viewModel.replyLoadingState as? LoadingState.Success<List<HomeFeedResponse.Data>>)?.response
+    var cachedReplies by remember { mutableStateOf<List<HomeFeedResponse.Data>>(emptyList()) }
+    SideEffect { if (!replySnapshot.isNullOrEmpty()) cachedReplies = replySnapshot }
     val edgePx = with(LocalDensity.current) { 8.dp.toPx() }
     val scrollInProgress = lazyListState.isScrollInProgress
     LaunchedEffect(scrollInProgress, pillDragging) {
@@ -450,13 +457,17 @@ fun FeedScreen(
                 val maxDx = ((feedBoxSize.width - pillSize.width) / 2f - edgePx).coerceAtLeast(0f)
                 val maxDy = ((feedBoxSize.height - pillSize.height) / 2f).coerceAtLeast(0f)
                 val home = pillPos ?: Offset(maxDx * pillRatio.x, maxDy * pillRatio.y)
+                // 夜间背景太黑，球改用更浅一档的灰；白天用深灰
+                val pillBg =
+                    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xF058585B)
+                    else Color(0xF02C2C2E)
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(home.x.roundToInt(), home.y.roundToInt()) }
                         .onSizeChanged { pillSize = it }
                         .shadow(8.dp, RoundedCornerShape(50))
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0xF02C2C2E))
+                        .background(pillBg)
                         .pointerInput(maxDx, maxDy) {
                             detectDragGestures(
                                 onDragStart = { pillDragging = true },
@@ -489,18 +500,31 @@ fun FeedScreen(
                         .clickable {
                             val feed =
                                 (viewModel.feedState as? LoadingState.Success)?.response
-                            val replies = buildList {
-                                feed?.topReplyRows?.firstOrNull()?.let { add(it) }
-                                feed?.replyMeRows?.firstOrNull()?.let { add(it) }
-                                (viewModel.replyLoadingState as? LoadingState.Success<List<HomeFeedResponse.Data>>)
-                                    ?.response?.let { addAll(it) }
+                            // 只读屏幕上正在显示的内容：正文卡可见就读正文，可见的评论读评论
+                            val replyList = if (replySnapshot.isNullOrEmpty()) cachedReplies else replySnapshot
+                            val visibleKeys = lazyListState.layoutInfo.visibleItemsInfo
+                                .mapNotNull { it.key as? String }
+                                .toHashSet()
+                            val visibleReplies = buildList {
+                                if ("topReplyRows" in visibleKeys) {
+                                    feed?.topReplyRows?.firstOrNull()?.let { add(it) }
+                                }
+                                if ("replyMeRows" in visibleKeys) {
+                                    feed?.replyMeRows?.firstOrNull()?.let { add(it) }
+                                }
+                                replyList.forEach { reply ->
+                                    val k = "${reply.entityId}${reply.dateline}${reply.fuid}${reply.likeUid}"
+                                    if (k in visibleKeys) add(reply)
+                                }
                             }
-                            val spoken = buildString {
-                                val who = feed?.username?.trim().orEmpty()
-                                if (who.isNotEmpty()) append(who).append("，")
-                                append(feed?.message?.richToString()?.trim().orEmpty())
+                            var spoken = buildString {
+                                if ("feed" in visibleKeys) {
+                                    val who = feed?.username?.trim().orEmpty()
+                                    if (who.isNotEmpty()) append(who).append("，")
+                                    append(feed?.message?.richToString()?.trim().orEmpty())
+                                }
                                 val seen = HashSet<String>()
-                                replies.forEach { reply ->
+                                visibleReplies.forEach { reply ->
                                     val rid = reply.id.orEmpty()
                                     if (rid.isNotEmpty() && !seen.add(rid)) return@forEach
                                     val body = reply.message?.richToString()?.trim().orEmpty()
@@ -510,6 +534,14 @@ fun FeedScreen(
                                     append("。")
                                     if (name.isNotEmpty()) append(name).append("说，")
                                     append(body)
+                                }
+                            }
+                            if (spoken.isBlank()) {
+                                // 屏幕上没识别到可读内容时，退回读正文
+                                spoken = buildString {
+                                    val who = feed?.username?.trim().orEmpty()
+                                    if (who.isNotEmpty()) append(who).append("，")
+                                    append(feed?.message?.richToString()?.trim().orEmpty())
                                 }
                             }
                             if (spoken.isBlank()) {
