@@ -1,0 +1,107 @@
+# 朗读只读正文，不读评论；同时支持长文帖（正文在 articleList 分段里）
+# 只改 FeedScreen.kt，Actions 内置令牌可以推送
+# 跑完去 Actions → Build APK → Run workflow 重新出包
+name: 只读正文
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    name: 朗读改为只读正文并提交
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 修改源码
+        run: |
+          python3 - <<'PY'
+          import io, sys
+          p = "app/src/main/java/com/example/c001apk/compose/ui/feed/FeedScreen.kt"
+          s = io.open(p, encoding="utf-8").read()
+          orig = s
+          MARK = "// 只读正文，评论不读"
+          if MARK in s:
+              print("[already] 只读正文")
+          else:
+              # 1. 去掉评论列表缓存（不再读评论）
+              old_cache = """    // 朗读用：评论翻页的瞬间状态会变成 Loading，缓存最近一次非空的评论列表
+              val replySnapshot =
+                  (viewModel.loadingState as? LoadingState.Success<List<HomeFeedResponse.Data>>)?.response
+              var cachedReplies by remember { mutableStateOf<List<HomeFeedResponse.Data>>(emptyList()) }
+              SideEffect { if (!replySnapshot.isNullOrEmpty()) cachedReplies = replySnapshot }
+          """
+              if old_cache in s:
+                  s = s.replace(old_cache, "")
+                  print("[ok] 去掉评论列表缓存")
+              else:
+                  print("[skip] 评论列表缓存不在（可能已清理）")
+              # 2. 整个朗读点击逻辑改成只读正文
+              start_marker = "                        .clickable {\n"
+              end_marker = "                ) {\n                    Text("
+              i = s.index(start_marker, s.index("朗读悬浮球"))
+              j = s.index(end_marker, i)
+              new_block = '''                        .clickable {
+                                      // 只读正文，评论不读；长文帖的正文在 articleList 的分段里
+                                      val feed =
+                                          (viewModel.feedState as? LoadingState.Success)?.response
+                                      val articleBody = articleList
+                                          ?.map { bean -> bean.message.orEmpty().richToString().trim() }
+                                          ?.filter { it.isNotEmpty() }
+                                          ?.joinToString("。")
+                                          .orEmpty()
+                                      val bodyText = if (!articleList.isNullOrEmpty()) {
+                                          articleBody.ifEmpty { feed?.message?.richToString()?.trim().orEmpty() }
+                                      } else {
+                                          feed?.message?.richToString()?.trim().orEmpty()
+                                      }
+                                      val spoken = buildString {
+                                          val who = feed?.username?.trim().orEmpty()
+                                          if (who.isNotEmpty()) append(who).append("，")
+                                          val title = feed?.title?.trim().orEmpty()
+                                          if (title.isNotEmpty()) append(title).append("。")
+                                          append(bodyText)
+                                      }
+                                      if (spoken.isBlank()) {
+                                          context.makeToast("这条帖子没有可朗读的文字")
+                                      } else {
+                                          TtsSpeaker.toggle(context, spoken)
+                                      }
+                                  }
+          '''
+              s = s[:i] + new_block + s[j:]
+              print("[ok] 朗读改成只读正文")
+              # 3. SideEffect 不再使用，去掉这个导入
+              if "SideEffect {" not in s and "SideEffect\n" in s:
+                  s = s.replace("import androidx.compose.runtime.SideEffect\n", "")
+                  print("[ok] 去掉 SideEffect 导入")
+          io.open(p, "w", encoding="utf-8", newline="\n").write(s)
+          print("changed" if s != orig else "nochange")
+          PY
+
+      - name: 检查改动
+        run: |
+          set -euo pipefail
+          git --no-pager diff --stat
+
+      - name: 提交并推送
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有改动，可能已经全部改过了"
+            exit 0
+          fi
+          git commit -m "朗读改为只读正文"
+          git push origin HEAD || {
+            echo "::error::推送失败：Settings → Actions → General → Workflow permissions 改成 Read and write permissions 后重跑"
+            exit 1
+          }
